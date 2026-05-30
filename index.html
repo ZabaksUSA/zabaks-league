@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -268,7 +269,7 @@ hr.divider{border:none;border-top:0.5px solid rgba(0,0,0,0.1);margin:16px 0;}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script>
 // ── CONFIG ────────────────────────────────────────────────────────
-let supabase = null;
+let db = null;
 
 function saveConfig() {
   const url = document.getElementById('cfg-url').value.trim();
@@ -280,7 +281,7 @@ function saveConfig() {
 }
 
 function initApp(url, key) {
-  supabase = window.supabase.createClient(url, key);
+  db = window.supabase.createClient(url, key);
   document.getElementById('config-screen').style.display = 'none';
   document.getElementById('main-app').style.display = 'block';
   loadAll();
@@ -306,9 +307,9 @@ let currentPhotoFile = null;
 // ── DATA ──────────────────────────────────────────────────────────
 async function loadAll() {
   const [{ data: p }, { data: c }, { data: s }] = await Promise.all([
-    supabase.from('players').select('*').order('name'),
-    supabase.from('courses').select('*').order('name'),
-    supabase.from('matchups').select('*').order('slot')
+    db.from('players').select('*').order('name'),
+    db.from('courses').select('*').order('name'),
+    db.from('matchups').select('*').order('slot')
   ]);
   state.players = p || [];
   state.courses = c || [];
@@ -459,7 +460,7 @@ async function reshuffleSchedule() {
   const done = state.schedule.filter(m=>getResult(m)!=='pending');
   const shuffled = [...pending].sort(()=>Math.random()-0.5);
   const updates = shuffled.map((m,i)=>({ id:m.id, slot:done.length+i+1 }));
-  for (const u of updates) { await supabase.from('matchups').update({slot:u.slot}).eq('id',u.id); }
+  for (const u of updates) { await db.from('matchups').update({slot:u.slot}).eq('id',u.id); }
   await loadAll();
 }
 
@@ -500,7 +501,7 @@ function renderCourses() {
 
 async function deleteCourse(id) {
   if (!confirm('Remove course?')) return;
-  await supabase.from('courses').delete().eq('id',id);
+  await db.from('courses').delete().eq('id',id);
   await loadAll();
 }
 
@@ -572,13 +573,13 @@ async function savePlayer() {
     const path = `players/${editingPlayerId||'new'}_${Date.now()}.${ext}`;
     const base64Data = currentPhotoBase64.split(',')[1];
     const bytes = Uint8Array.from(atob(base64Data), c=>c.charCodeAt(0));
-    const { error } = await supabase.storage.from('photos').upload(path, bytes, { contentType: currentPhotoFile.type, upsert:true });
-    if (!error) { const { data } = supabase.storage.from('photos').getPublicUrl(path); photo_url = data.publicUrl; }
+    const { error } = await db.storage.from('photos').upload(path, bytes, { contentType: currentPhotoFile.type, upsert:true });
+    if (!error) { const { data } = db.storage.from('photos').getPublicUrl(path); photo_url = data.publicUrl; }
   }
   if (editingPlayerId) {
-    await supabase.from('players').update({name,handicap,photo_url,updated_at:new Date().toISOString()}).eq('id',editingPlayerId);
+    await db.from('players').update({name,handicap,photo_url,updated_at:new Date().toISOString()}).eq('id',editingPlayerId);
   } else {
-    await supabase.from('players').insert([{name,handicap,photo_url}]);
+    await db.from('players').insert([{name,handicap,photo_url}]);
   }
   closeModal('player-modal');
   await loadAll();
@@ -595,7 +596,7 @@ async function saveCourse() {
   const rating=parseFloat(document.getElementById('c-rating').value);
   const slope=parseInt(document.getElementById('c-slope').value);
   if (!name||isNaN(rating)||isNaN(slope)) { alert('Please fill in all fields.'); return; }
-  await supabase.from('courses').insert([{name,rating,slope}]);
+  await db.from('courses').insert([{name,rating,slope}]);
   closeModal('course-modal');
   await loadAll();
 }
@@ -684,7 +685,7 @@ async function saveLog() {
     score1: format==='independent' ? parseInt(document.getElementById('log-score1').value)||null : null,
     score2: format==='independent' ? parseInt(document.getElementById('log-score2').value)||null : null,
   };
-  await supabase.from('matchups').update(update).eq('id',mid);
+  await db.from('matchups').update(update).eq('id',mid);
   closeModal('log-modal');
   await loadAll();
 }
