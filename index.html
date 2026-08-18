@@ -123,6 +123,7 @@ hr.divider{border:none;border-top:0.5px solid rgba(0,0,0,0.1);margin:16px 0;}
     <button class="nav-btn" onclick="switchTab('schedule')">Schedule</button>
     <button class="nav-btn" onclick="switchTab('players')">Players</button>
     <button class="nav-btn" onclick="switchTab('courses')">Courses</button>
+    <button class="nav-btn" onclick="switchTab('playoffs')">Playoffs</button>
   </div>
 
   <div class="section active" id="tab-standings">
@@ -169,6 +170,50 @@ hr.divider{border:none;border-top:0.5px solid rgba(0,0,0,0.1);margin:16px 0;}
       <button class="btn btn-green btn-sm" onclick="openPlayerModal(null)">+ Add player</button>
     </div>
     <div class="player-grid" id="player-grid"></div>
+  </div>
+
+  <!-- PLAYOFFS TAB -->
+  <div class="section" id="tab-playoffs">
+    <div class="section-header">
+      <p class="section-title" id="playoff-title">Playoff — Stage 1 Leaderboard</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-amber btn-sm" onclick="openStrokeAdjModal()">Set stroke adjustments</button>
+        <button class="btn btn-green btn-sm" onclick="openPlayoffRoundModal(null)">+ Log round</button>
+      </div>
+    </div>
+
+    <!-- Finalists banner -->
+    <div id="finalists-banner" style="display:none;background:linear-gradient(135deg,#1D9E75,#0F6E56);border-radius:12px;padding:16px 20px;margin-bottom:16px;color:#fff;">
+      <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;opacity:0.8;margin-bottom:10px;">⛳ Advancing to the Final</div>
+      <div id="finalists-list" style="display:flex;flex-wrap:wrap;gap:10px;"></div>
+    </div>
+
+    <!-- Rounds progress -->
+    <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;" id="rounds-progress"></div>
+
+    <!-- Leaderboard -->
+    <div class="card-table" id="playoff-leaderboard-wrap">
+      <table>
+        <thead><tr>
+          <th style="width:32px;padding-left:12px;"></th>
+          <th>Player</th>
+          <th>Adj</th>
+          <th>Rd 1</th>
+          <th>Rd 2</th>
+          <th>Rd 3</th>
+          <th>Rd 4</th>
+          <th>Total</th>
+          <th>Status</th>
+        </tr></thead>
+        <tbody id="playoff-body"></tbody>
+      </table>
+    </div>
+    <p style="font-size:11px;color:#aaa;margin-top:8px;">
+      Round scores shown to 1 decimal relative to handicap &nbsp;·&nbsp;
+      <span style="color:#185FA5;font-weight:500;">Blue = under</span> &nbsp;·&nbsp;
+      <span style="color:#A32D2D;font-weight:500;">Red = over</span> &nbsp;·&nbsp;
+      * = incomplete total &nbsp;·&nbsp; Lowest total advances &nbsp;·&nbsp; Top 5 go to the final.
+    </p>
   </div>
 
   <div class="section" id="tab-courses">
@@ -266,6 +311,45 @@ hr.divider{border:none;border-top:0.5px solid rgba(0,0,0,0.1);margin:16px 0;}
   </div>
 </div>
 
+<!-- Stroke Adjustment Modal -->
+<div class="modal-overlay" id="stroke-adj-modal">
+  <div class="modal">
+    <h3>Set playoff stroke adjustments</h3>
+    <p style="font-size:12px;color:#888;margin-bottom:16px;">Enter each player's stroke adjustment based on their regular season finish. Negative = advantage (e.g. -3), Positive = penalty (e.g. +4).</p>
+    <div id="stroke-adj-list"></div>
+    <hr class="divider"/>
+    <div class="modal-actions">
+      <button class="btn" onclick="closeModal('stroke-adj-modal')">Cancel</button>
+      <button class="btn btn-green" onclick="saveStrokeAdj()">Save adjustments</button>
+    </div>
+  </div>
+</div>
+
+<!-- Playoff Round Modal -->
+<div class="modal-overlay" id="playoff-round-modal">
+  <div class="modal">
+    <h3 id="playoff-round-title">Log playoff round</h3>
+    <div class="field"><label>Player</label><select id="pr-player" onchange="onPrPlayerChange()" style="width:100%;"></select></div>
+    <div class="field"><label>Round number</label>
+      <select id="pr-round" style="width:100%;">
+        <option value="1">Round 1</option>
+        <option value="2">Round 2</option>
+        <option value="3">Round 3</option>
+        <option value="4">Round 4</option>
+      </select>
+    </div>
+    <div class="field"><label>Course played</label><select id="pr-course" style="width:100%;"></select></div>
+    <div class="field"><label>Gross score</label><input id="pr-score" type="number" placeholder="e.g. 84" oninput="updatePrPreview()"/></div>
+    <div id="pr-preview" class="net-preview" style="display:none;"></div>
+    <div class="field" style="margin-top:8px;"><label>Date (optional)</label><input id="pr-date" type="date" style="width:100%;"/></div>
+    <hr class="divider"/>
+    <div class="modal-actions">
+      <button class="btn" onclick="closeModal('playoff-round-modal')">Cancel</button>
+      <button class="btn btn-green" onclick="savePlayoffRound()">Save round</button>
+    </div>
+  </div>
+</div>
+
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script>
 // ── CONFIG ────────────────────────────────────────────────────────
@@ -321,7 +405,10 @@ async function loadAll() {
 const COLORS = ['#1D9E75','#185FA5','#BA7517','#993556','#534AB7','#639922','#0F6E56','#D85A30','#3B6D11','#533e8e','#0F6E56','#185FA5','#993556'];
 function initials(name) { return name.split(' ').map(w=>w[0]).join('').substring(0,2).toUpperCase(); }
 function avatarColor(id) { return COLORS[(id-1) % COLORS.length] || '#1D9E75'; }
-function courseHdcp(idx, slope, rating) { return Math.round(idx * (slope/113) + (rating-72)*0.5); }
+function courseHdcp(idx, slope, rating) { return idx * (slope/113) + (rating-72)*0.5; }
+function courseHdcpRounded(idx, slope, rating) { return Math.round(courseHdcp(idx, slope, rating)); }
+function fmtDiff(val) { if (val===null||val===undefined) return "—"; const f=val.toFixed(1); if(val>0) return "+"+f; if(val===0) return "E"; return f; }
+function diffColor(val) { if(val===null||val===undefined) return "#ccc"; if(val<0) return "#185FA5"; if(val>0) return "#A32D2D"; return "#888"; }
 
 function getResult(m) {
   if (m.format === 'live') return m.result || 'pending';
@@ -330,8 +417,8 @@ function getResult(m) {
   const c1 = state.courses.find(c=>c.id===m.course1_id);
   const c2 = state.courses.find(c=>c.id===m.course2_id);
   if (!p1||!p2||!c1||!c2||!m.score1||!m.score2) return 'pending';
-  const net1 = m.score1 - courseHdcp(p1.handicap, c1.slope, c1.rating);
-  const net2 = m.score2 - courseHdcp(p2.handicap, c2.slope, c2.rating);
+  const net1 = m.score1 - courseHdcpRounded(p1.handicap, c1.slope, c1.rating);
+  const net2 = m.score2 - courseHdcpRounded(p2.handicap, c2.slope, c2.rating);
   return net1<net2?'p1':net2<net1?'p2':'tie';
 }
 
@@ -513,6 +600,7 @@ function switchTab(tab) {
   document.querySelectorAll('.nav-btn').forEach(b=>b.classList.remove('active'));
   document.getElementById('tab-'+tab).classList.add('active');
   event.target.classList.add('active');
+  if (tab === 'playoffs') renderPlayoffs();
 }
 
 // ── PLAYER MODAL ──────────────────────────────────────────────────
@@ -688,6 +776,187 @@ async function saveLog() {
   await db.from('matchups').update(update).eq('id',mid);
   closeModal('log-modal');
   await loadAll();
+}
+
+// ── PLAYOFFS ──────────────────────────────────────────────────────
+// playoff_rounds table: id, player_id, round_num, course_id, gross_score, date
+// playoff_adjustments table: id, player_id, stroke_adj
+
+async function ensurePlayoffTables() {
+  // We use localStorage as fallback if tables don't exist yet
+  // Tables should be created in Supabase via SQL
+}
+
+async function loadPlayoffData() {
+  const [{ data: rounds }, { data: adjs }] = await Promise.all([
+    db.from('playoff_rounds').select('*'),
+    db.from('playoff_adjustments').select('*')
+  ]);
+  return { rounds: rounds || [], adjs: adjs || [] };
+}
+
+async function renderPlayoffs() {
+  const { rounds, adjs } = await loadPlayoffData();
+  const adjMap = {};
+  adjs.forEach(a => adjMap[a.player_id] = a.stroke_adj);
+
+  // Build per-player round net scores
+  const playerData = state.players.map(p => {
+    const adj = adjMap[p.id] !== undefined ? Number(adjMap[p.id]) : 0;
+    const playerRounds = [1,2,3,4].map(rn => {
+      const r = rounds.find(x => x.player_id === p.id && x.round_num === rn);
+      if (!r) return null;
+      const c = state.courses.find(c => c.id === r.course_id);
+      if (!c) return null;
+      const ch = courseHdcp(p.handicap, c.slope, c.rating);
+      return r.gross_score - ch;
+    });
+    const completedRounds = playerRounds.filter(x => x !== null);
+    const roundTotal = completedRounds.reduce((a,b) => a+b, 0);
+    const total = completedRounds.length > 0 ? roundTotal + adj : null;
+    return { ...p, adj, rounds: playerRounds, roundsCompleted: completedRounds.length, total };
+  });
+
+  // Sort by total (nulls last)
+  const sorted = [...playerData].sort((a,b) => {
+    if (a.total === null && b.total === null) return 0;
+    if (a.total === null) return 1;
+    if (b.total === null) return -1;
+    return a.total - b.total;
+  });
+
+  // Rounds progress pills
+  const roundCounts = [1,2,3,4].map(rn => rounds.filter(r => r.round_num === rn).length);
+  document.getElementById('rounds-progress').innerHTML = [1,2,3,4].map((rn,i) => `
+    <div style="background:#fff;border:0.5px solid rgba(0,0,0,0.1);border-radius:20px;padding:5px 12px;font-size:12px;">
+      <span style="color:#888;">Round ${rn}:</span>
+      <strong style="color:${roundCounts[i]===state.players.length?'#1D9E75':'#1a1a1a'};margin-left:4px;">${roundCounts[i]}/${state.players.length}</strong>
+    </div>
+  `).join('');
+
+  // Finalists
+  const finalists = sorted.filter(p => p.total !== null).slice(0, 5);
+  const banner = document.getElementById('finalists-banner');
+  if (finalists.length > 0) {
+    banner.style.display = 'block';
+    document.getElementById('finalists-list').innerHTML = finalists.map((p,i) => `
+      <div style="display:flex;align-items:center;gap:8px;background:rgba(255,255,255,0.15);border-radius:20px;padding:4px 12px 4px 6px;">
+        ${avatarHTML(p, 28)}
+        <span style="font-size:13px;font-weight:500;">${p.name}</span>
+        <span style="font-size:11px;opacity:0.75;">${p.total !== null ? fmtDiff(p.total) : '—'}</span>
+      </div>
+    `).join('');
+  } else {
+    banner.style.display = 'none';
+  }
+
+  // Leaderboard table
+  const medals = ['medal-1','medal-2','medal-3'];
+  const isFinalist = (p) => finalists.some(f => f.id === p.id);
+  const incomplete = (p) => p.roundsCompleted > 0 && p.roundsCompleted < 4;
+  document.getElementById('playoff-body').innerHTML = sorted.map((p,i) => {
+    const finalist = isFinalist(p) && p.total !== null;
+    const adjFmt = p.adj === 0 ? 'E' : (p.adj > 0 ? '+' : '') + p.adj.toFixed(1);
+    const adjColor = p.adj < 0 ? '#27500A' : p.adj > 0 ? '#A32D2D' : '#aaa';
+    const totalFmt = p.total !== null ? fmtDiff(p.total) + (incomplete(p) ? '*' : '') : '—';
+    const totalColor = p.total === null ? '#ccc' : finalist ? '#1D9E75' : p.total < 0 ? '#185FA5' : p.total > 0 ? '#A32D2D' : '#888';
+    return `<tr style="${finalist ? 'background:#F0FBF6;' : ''}">
+      <td style="padding-left:12px;text-align:left;">${i<3&&p.total!==null?`<span class="rank-medal ${medals[i]}">${i+1}</span>`:`<span style="font-size:12px;color:#aaa;">${i+1}</span>`}</td>
+      <td>
+        <div style="display:flex;align-items:center;gap:8px;">
+          ${avatarHTML(p,26)}
+          <span style="font-weight:500;">${p.name}</span>
+        </div>
+      </td>
+      <td style="text-align:center;color:${adjColor};font-weight:500;">${adjFmt}</td>
+      ${p.rounds.map(r => `<td style="text-align:center;color:${diffColor(r)};font-weight:${r!==null?'500':'400'};">${r !== null ? fmtDiff(r) : '<span style="color:#ccc;">—</span>'}</td>`).join('')}
+      <td style="text-align:center;"><strong style="font-size:14px;color:${totalColor};">${totalFmt}</strong></td>
+      <td style="text-align:center;">${finalist ? `<span class="tag tag-win">Finals ✓</span>` : p.roundsCompleted > 0 ? `<span class="tag tag-pending">${p.roundsCompleted}/4 rounds</span>` : `<span style="font-size:11px;color:#ccc;">Not started</span>`}</td>
+    </tr>`;
+  }).join('');
+}
+
+// ── STROKE ADJ MODAL ──────────────────────────────────────────────
+async function openStrokeAdjModal() {
+  const { adjs } = await loadPlayoffData();
+  const adjMap = {};
+  adjs.forEach(a => adjMap[a.player_id] = a.stroke_adj);
+  const standings = computeStandings();
+  document.getElementById('stroke-adj-list').innerHTML = standings.map((p,i) => `
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
+      ${avatarHTML(p,28)}
+      <span style="font-size:13px;font-weight:500;flex:1;">${p.name} <span style="color:#aaa;font-weight:400;font-size:11px;">#${i+1} in standings</span></span>
+      <input type="number" id="adj-${p.id}" value="${adjMap[p.id] !== undefined ? adjMap[p.id] : ''}" placeholder="0" style="width:70px;text-align:center;" step="1"/>
+    </div>
+  `).join('');
+  document.getElementById('stroke-adj-modal').classList.add('open');
+}
+
+async function saveStrokeAdj() {
+  const standings = computeStandings();
+  for (const p of standings) {
+    const val = document.getElementById(`adj-${p.id}`)?.value;
+    const adj = val !== '' && val !== undefined ? parseInt(val) : 0;
+    const { data: existing } = await db.from('playoff_adjustments').select('id').eq('player_id', p.id).single().catch(() => ({ data: null }));
+    if (existing) {
+      await db.from('playoff_adjustments').update({ stroke_adj: adj }).eq('player_id', p.id);
+    } else {
+      await db.from('playoff_adjustments').insert([{ player_id: p.id, stroke_adj: adj }]);
+    }
+  }
+  closeModal('stroke-adj-modal');
+  renderPlayoffs();
+}
+
+// ── PLAYOFF ROUND MODAL ───────────────────────────────────────────
+function openPlayoffRoundModal(prefillPlayerId) {
+  const playerOpts = state.players.map(p => `<option value="${p.id}">${p.name}</option>`).join('');
+  document.getElementById('pr-player').innerHTML = playerOpts;
+  if (prefillPlayerId) document.getElementById('pr-player').value = prefillPlayerId;
+  const cOpts = '<option value="">— select course —</option>' + state.courses.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+  document.getElementById('pr-course').innerHTML = cOpts;
+  document.getElementById('pr-score').value = '';
+  document.getElementById('pr-date').value = '';
+  document.getElementById('pr-preview').style.display = 'none';
+  document.getElementById('playoff-round-modal').classList.add('open');
+}
+
+function onPrPlayerChange() { updatePrPreview(); }
+
+function updatePrPreview() {
+  const pid = parseInt(document.getElementById('pr-player').value);
+  const cid = parseInt(document.getElementById('pr-course').value);
+  const gross = parseInt(document.getElementById('pr-score').value);
+  const p = state.players.find(x => x.id === pid);
+  const c = state.courses.find(x => x.id === cid);
+  const prev = document.getElementById('pr-preview');
+  if (p && c && gross) {
+    const ch = courseHdcp(p.handicap, c.slope, c.rating);
+    const net = gross - ch;
+    const diff = net - 0; // net relative to handicap IS the diff
+    prev.style.display = '';
+    prev.innerHTML = `${p.name}: gross ${gross} − ${ch.toFixed(1)} course hdcp = <strong>net ${net.toFixed(1)}</strong> &nbsp;(<span style="color:${diffColor(net)};font-weight:600;">${fmtDiff(net)}</span> relative to handicap)`;
+  } else {
+    prev.style.display = 'none';
+  }
+}
+
+async function savePlayoffRound() {
+  const player_id = parseInt(document.getElementById('pr-player').value);
+  const round_num = parseInt(document.getElementById('pr-round').value);
+  const course_id = parseInt(document.getElementById('pr-course').value);
+  const gross_score = parseInt(document.getElementById('pr-score').value);
+  const date = document.getElementById('pr-date').value;
+  if (!player_id || !course_id || !gross_score) { alert('Please fill in all fields.'); return; }
+  // Upsert — replace if this player/round combo already exists
+  const { data: existing } = await db.from('playoff_rounds').select('id').eq('player_id', player_id).eq('round_num', round_num).maybeSingle();
+  if (existing) {
+    await db.from('playoff_rounds').update({ course_id, gross_score, date }).eq('id', existing.id);
+  } else {
+    await db.from('playoff_rounds').insert([{ player_id, round_num, course_id, gross_score, date }]);
+  }
+  closeModal('playoff-round-modal');
+  renderPlayoffs();
 }
 
 // ── MODALS ────────────────────────────────────────────────────────
