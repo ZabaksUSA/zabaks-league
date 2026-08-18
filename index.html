@@ -1,5 +1,4 @@
 
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -193,21 +192,23 @@ hr.divider{border:none;border-top:0.5px solid rgba(0,0,0,0.1);margin:16px 0;}
     <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;" id="rounds-progress"></div>
 
     <!-- Leaderboard -->
-    <div class="card-table" id="playoff-leaderboard-wrap">
-      <table>
-        <thead><tr>
-          <th style="width:32px;padding-left:12px;"></th>
-          <th>Player</th>
-          <th>Adj</th>
-          <th>Rd 1</th>
-          <th>Rd 2</th>
-          <th>Rd 3</th>
-          <th>Rd 4</th>
-          <th>Total</th>
-          <th>Status</th>
-        </tr></thead>
-        <tbody id="playoff-body"></tbody>
-      </table>
+    <div style="overflow-x:auto;-webkit-overflow-scrolling:touch;" id="playoff-leaderboard-wrap">
+      <div class="card-table" style="min-width:520px;">
+        <table>
+          <thead><tr>
+            <th style="width:32px;padding-left:12px;"></th>
+            <th style="min-width:100px;">Player</th>
+            <th style="width:48px;">Adj</th>
+            <th style="width:58px;">Rd 1</th>
+            <th style="width:58px;">Rd 2</th>
+            <th style="width:58px;">Rd 3</th>
+            <th style="width:58px;">Rd 4</th>
+            <th style="width:64px;">Total</th>
+            <th style="width:80px;">Status</th>
+          </tr></thead>
+          <tbody id="playoff-body"></tbody>
+        </table>
+      </div>
     </div>
     <p style="font-size:11px;color:#aaa;margin-top:8px;">
       Round scores shown to 1 decimal relative to handicap &nbsp;·&nbsp;
@@ -801,7 +802,11 @@ async function renderPlayoffs() {
   const adjMap = {};
   adjs.forEach(a => adjMap[a.player_id] = a.stroke_adj);
 
-  // Build per-player round net scores
+  // Fix 2: Sort players by season standings first as default order base
+  const standings = computeStandings();
+  const standingsOrder = Object.fromEntries(standings.map((p,i) => [p.id, i]));
+
+  // Fix 1: New formula per round = (113/Slope) * (Gross - Rating) - HdcpIndex
   const playerData = state.players.map(p => {
     const adj = adjMap[p.id] !== undefined ? Number(adjMap[p.id]) : 0;
     const playerRounds = [1,2,3,4].map(rn => {
@@ -809,18 +814,18 @@ async function renderPlayoffs() {
       if (!r) return null;
       const c = state.courses.find(c => c.id === r.course_id);
       if (!c) return null;
-      const ch = courseHdcp(p.handicap, c.slope, c.rating);
-      return r.gross_score - ch;
+      const score = (113 / c.slope) * (r.gross_score - c.rating) - p.handicap;
+      return parseFloat(score.toFixed(1));
     });
     const completedRounds = playerRounds.filter(x => x !== null);
     const roundTotal = completedRounds.reduce((a,b) => a+b, 0);
-    const total = completedRounds.length > 0 ? roundTotal + adj : null;
-    return { ...p, adj, rounds: playerRounds, roundsCompleted: completedRounds.length, total };
+    const total = completedRounds.length > 0 ? parseFloat((roundTotal + adj).toFixed(1)) : null;
+    return { ...p, adj, rounds: playerRounds, roundsCompleted: completedRounds.length, total, standingsRank: standingsOrder[p.id] ?? 99 };
   });
 
-  // Sort by total (nulls last)
+  // Sort: players with scores by total (lowest first), then no-score players by season standings
   const sorted = [...playerData].sort((a,b) => {
-    if (a.total === null && b.total === null) return 0;
+    if (a.total === null && b.total === null) return a.standingsRank - b.standingsRank;
     if (a.total === null) return 1;
     if (b.total === null) return -1;
     return a.total - b.total;
@@ -929,11 +934,10 @@ function updatePrPreview() {
   const c = state.courses.find(x => x.id === cid);
   const prev = document.getElementById('pr-preview');
   if (p && c && gross) {
-    const ch = courseHdcp(p.handicap, c.slope, c.rating);
-    const net = gross - ch;
-    const diff = net - 0; // net relative to handicap IS the diff
+    const score = (113 / c.slope) * (gross - c.rating) - p.handicap;
+    const rounded = parseFloat(score.toFixed(1));
     prev.style.display = '';
-    prev.innerHTML = `${p.name}: gross ${gross} − ${ch.toFixed(1)} course hdcp = <strong>net ${net.toFixed(1)}</strong> &nbsp;(<span style="color:${diffColor(net)};font-weight:600;">${fmtDiff(net)}</span> relative to handicap)`;
+    prev.innerHTML = `(113/${c.slope}) × (${gross} − ${c.rating}) − ${p.handicap} = <strong style="color:${diffColor(rounded)}">${fmtDiff(rounded)}</strong>`;
   } else {
     prev.style.display = 'none';
   }
