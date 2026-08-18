@@ -894,16 +894,13 @@ async function openStrokeAdjModal() {
 
 async function saveStrokeAdj() {
   const standings = computeStandings();
-  for (const p of standings) {
+  const rows = standings.map(p => {
     const val = document.getElementById(`adj-${p.id}`)?.value;
-    const adj = val !== '' && val !== undefined ? parseInt(val) : 0;
-    const { data: existing } = await db.from('playoff_adjustments').select('id').eq('player_id', p.id).single().catch(() => ({ data: null }));
-    if (existing) {
-      await db.from('playoff_adjustments').update({ stroke_adj: adj }).eq('player_id', p.id);
-    } else {
-      await db.from('playoff_adjustments').insert([{ player_id: p.id, stroke_adj: adj }]);
-    }
-  }
+    const adj = val !== '' && val !== undefined ? parseFloat(val) : 0;
+    return { player_id: p.id, stroke_adj: adj };
+  });
+  const { error } = await db.from('playoff_adjustments').upsert(rows, { onConflict: 'player_id' });
+  if (error) { alert('Error saving adjustments: ' + error.message); return; }
   closeModal('stroke-adj-modal');
   renderPlayoffs();
 }
@@ -949,12 +946,11 @@ async function savePlayoffRound() {
   const date = document.getElementById('pr-date').value;
   if (!player_id || !course_id || !gross_score) { alert('Please fill in all fields.'); return; }
   // Upsert — replace if this player/round combo already exists
-  const { data: existing } = await db.from('playoff_rounds').select('id').eq('player_id', player_id).eq('round_num', round_num).maybeSingle();
-  if (existing) {
-    await db.from('playoff_rounds').update({ course_id, gross_score, date }).eq('id', existing.id);
-  } else {
-    await db.from('playoff_rounds').insert([{ player_id, round_num, course_id, gross_score, date }]);
-  }
+  const { error } = await db.from('playoff_rounds').upsert(
+    [{ player_id, round_num, course_id, gross_score, date }],
+    { onConflict: 'player_id,round_num' }
+  );
+  if (error) { alert('Error saving round: ' + error.message); return; }
   closeModal('playoff-round-modal');
   renderPlayoffs();
 }
